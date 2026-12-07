@@ -85,36 +85,94 @@ alter column id type text using id::text;
 
 -- CRM Tables
 
--- insert data into the customer table
-copy bronze.customer 
-from 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\customer.csv' 
-delimiter ',' csv header;
+-- stored procedure to insert data into the tables in the bronze schema 
+CREATE OR REPLACE PROCEDURE bronze.insert_data()
+LANGUAGE plpgsql
+AS $$
+Declare
+    start_time timestamp;
+    end_time timestamp;
+    batch_start_time timestamp;
+    batch_end_time timestamp;
 
--- insert data into the product table
-copy bronze.product
-from 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\product.csv'
-delimiter ',' csv header;
+BEGIN
 
--- insert data into the sales table
-copy bronze.sales
-from 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\sales.csv'
-delimiter ',' csv header;
+    batch_start_time := clock_timestamp();
+
+    -- Insert data into the customer table
+    start_time := clock_timestamp();
+    TRUNCATE TABLE bronze.customer;
+    COPY bronze.customer 
+    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\customer.csv' 
+    DELIMITER ',' CSV HEADER;
+    end_time := clock_timestamp();
 
 
---- ERP Tables
+    -- Insert data into the product table
+    start_time := clock_timestamp();
+    TRUNCATE TABLE bronze.product;
+    COPY bronze.product
+    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\product.csv'
+    DELIMITER ',' CSV HEADER;
+    end_time := clock_timestamp();
 
--- insert data into the erp_customer table
-copy bronze.erp_customer
-from 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\erp_customer.csv'
-delimiter ',' csv header;
+    -- Insert data into the sales table
+    start_time := clock_timestamp();
+    TRUNCATE TABLE bronze.sales;
+    COPY bronze.sales
+    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\sales.csv'
+    DELIMITER ',' CSV HEADER;
+    end_time := clock_timestamp();
 
--- insert data into the location table
-copy bronze.location
-from 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\location.csv'
-delimiter ',' csv header;
+    --- ERP Tables
 
--- insert data into the category table 
-copy bronze.category
-from 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\category.csv'
-delimiter ',' csv header;
+    -- Insert data into the erp_customer table
+    start_time := clock_timestamp();
+    TRUNCATE TABLE bronze.erp_customer;
+    COPY bronze.erp_customer
+    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\erp_customer.csv'
+    DELIMITER ',' CSV HEADER;
+    end_time := clock_timestamp();
 
+    -- Insert data into the location table
+    start_time := clock_timestamp();
+    TRUNCATE TABLE bronze.location;
+    COPY bronze.location
+    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\location.csv'
+    DELIMITER ',' CSV HEADER;
+    end_time := clock_timestamp();
+
+    -- Insert data into the category table 
+    start_time := clock_timestamp();
+    TRUNCATE TABLE bronze.category;
+    COPY bronze.category
+    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\category.csv'
+    DELIMITER ',' CSV HEADER;
+    end_time := clock_timestamp();
+
+    
+    batch_end_time := clock_timestamp();
+    raise notice '==========================================';
+    raise notice 'Data loading into bronze layer completed successfully';
+    raise notice 'Batch Start Time: %', batch_start_time;
+    raise notice 'Batch End Time: %', batch_end_time;
+    raise notice 'Total Time Taken: %', extract(epoch from(batch_end_time - batch_start_time)) || ' seconds';
+    raise notice '==========================================';
+
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE '==========================================';
+    RAISE NOTICE 'ERROR OCCURRED DURING LOADING BRONZE LAYER';
+    RAISE NOTICE 'Error Message: %', SQLERRM;
+    RAISE NOTICE 'Error Code: %', SQLSTATE;
+    RAISE NOTICE '==========================================';
+
+END;
+$$;
+
+
+
+
+-- calling the stored procedure to insert data into the tables in the bronze schema
+CALL bronze.insert_data();
+
+ 
