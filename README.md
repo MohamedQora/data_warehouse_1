@@ -8,7 +8,7 @@ Welcome to the **Data Warehouse** repository! This project demonstrates an end-t
 
 The data warehouse follows the **Medallion Architecture** across three distinct schemas in PostgreSQL:
 
-![Data Flow Diagram](docs/data%20flow%20diagram.jpg)
+![Data Flow Diagram](F:\data_warehouse\data_warehouse_1\docs\data_flow_diagram.jpg)
 
 1. **Bronze Layer (`bronze`):** Stores raw data ingested directly from source CRM and ERP CSV files using PostgreSQL `COPY` commands without structural transformations.
 2. **Silver Layer (`silver`):** Cleanses, standardizes, deduplicates, and normalizes the raw data using a Full Load (`TRUNCATE` + `INSERT`) strategy to ensure high data quality.
@@ -20,7 +20,7 @@ The data warehouse follows the **Medallion Architecture** across three distinct 
 
 The Gold layer models the business entities into a Star Schema consisting of one central fact view (`gold.fact_sales`) and two dimension views (`gold.dim_customers` and `gold.dim_products`):
 
-![Star Schema Data Model](docs/data%20model.jpg)
+![Star Schema Data Model](F:\data_warehouse\data_warehouse_1\docs\data_model.jpg)
 
 * **`gold.dim_customers`:** Combines customer demographics and geographic location data across CRM and ERP sources, prioritizing CRM attributes with fallback logic.
 * **`gold.dim_products`:** Consolidates active product attributes (`product_end_date IS NULL`) enriched with category and maintenance classifications.
