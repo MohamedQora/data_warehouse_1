@@ -54,7 +54,7 @@ create table if not exists bronze.sales (
 drop table if exists bronze.erp_customer;
 create table if not exists bronze.erp_customer (
     cid text,
-    begin_date date,
+    birth_date date,
     gender varchar(10)
 );
 
@@ -124,7 +124,7 @@ BEGIN
     end_time := clock_timestamp();
 
     --- ERP Tables
-
+    
     -- Insert data into the erp_customer table
     start_time := clock_timestamp();
     TRUNCATE TABLE bronze.erp_customer;

@@ -1,18 +1,4 @@
 
--- exploring and understanding the data in the silver layer
-select * from bronze.customer limit 5;
-
-select * from bronze.product limit 5;
-
-select * from bronze.sales limit 5;
-
-select * from bronze.erp_customer limit 5;
-
-select * from bronze.location limit 5;
-
-select * from bronze.category limit 5;
-
-
 
 -- creating the new schema for the silver layer
 
@@ -60,9 +46,9 @@ create table if not exists silver.sales (
     sales_order_number varchar(50),
     sales_product_key varchar(50),
     sales_customer_id int,
-    sales_order_date text,
-    sales_ship_date text,
-    sales_due_date text,
+    sales_order_date date,
+    sales_ship_date date,
+    sales_due_date date,
     sales_sales decimal(10,2),
     sales_quantity int,
     sales_price decimal(10,2),
@@ -77,7 +63,7 @@ create table if not exists silver.sales (
 drop table if exists silver.erp_customer;
 create table if not exists silver.erp_customer (
     cid text,
-    begin_date date,
+    birth_date date,
     gender varchar(10),
     dwh_create_date timestamp default current_timestamp
 );
@@ -103,13 +89,31 @@ create table if not exists silver.category (
 
 
 
-----------------------------------
--- Inserting data into the tables in the silver schema for the data warehouse
-----------------------------------
 
--- CRM Tables
 
--- stored procedure to insert data into the tables in the silver schema 
+/*
+
+Stored procedure: load silver layer (bronze -->> silver)
+
+script purpose: 
+    this stored procedure performs the etl (extract, transform, load) process to 
+    populate the 'silver' schema tables from the 'bronze' schema.
+
+Action performed:
+    - truncate silver tables.
+    - inserts transformed and cleansed data from bronze into silver tables.
+
+Calling the procedure: 
+    call silver.insert_date()
+
+*/
+
+
+--============================= =============================
+-- Inserting cleaned data from bronze tables into silver schema tables
+--============================= =============================
+
+
 CREATE OR REPLACE PROCEDURE silver.insert_data()
 LANGUAGE plpgsql
 AS $$
@@ -119,14 +123,13 @@ Declare
     batch_start_time timestamp;
     batch_end_time timestamp;
 
+begin
 
-BEGIN
     batch_start_time := clock_timestamp();
-
-    -- Insert data into the customer table
+------------------------------
     start_time := clock_timestamp();
-    TRUNCATE TABLE silver.customer;
-    COPY silver.customer (
+    Truncate silver.customer;
+    insert into silver.customer(
         customer_id,
         customer_key,
         first_name,
@@ -135,16 +138,44 @@ BEGIN
         gender,
         create_date
     )
-    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\customer.csv' 
-    DELIMITER ',' CSV HEADER;
+
+    select 
+        customer_id,
+        customer_key,
+        trim(first_name) as first_name,
+        trim(last_name) as last_name,
+        case
+            when upper(trim(marital_status)) = 'M' then 'Married'
+            when upper(trim(marital_status)) = 'S' then  'Single'
+            else marital_status
+        end as marital_status,
+        case
+            when upper(trim(gender)) = 'M' then 'Male'
+            when upper(trim(gender)) = 'F' then  'Female'
+            else gender
+        end as gender,
+        create_date
+    from (
+        select * ,
+            row_number() over (partition by customer_id order by create_date desc) as dup_flag
+        from bronze.customer
+        where customer_id is not null)
+    where dup_flag = 1;
     end_time := clock_timestamp();
 
 
-    -- Insert data into the product table
-start_time := clock_timestamp();
-    TRUNCATE TABLE silver.product;
-    COPY silver.product (
+
+
+    --=============================
+    -- Product table cleaning query
+    --=============================
+
+    start_time := clock_timestamp();
+
+    Truncate silver.product;
+    INSERT INTO silver.product (
         product_id,
+        category_id,
         product_key,
         product_name,
         product_cost,
@@ -152,70 +183,163 @@ start_time := clock_timestamp();
         product_start_date,
         product_end_date
     )
-    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\product.csv'
-    DELIMITER ',' CSV HEADER;
-end_time := clock_timestamp();
 
-    -- Insert data into the sales table
+    select 
+        product_id,
+        replace(substring(product_key,1,5),'-','_')as category_id,
+        substring(product_key, 7, length(product_key)) as product_key,
+        product_name,
+        coalesce(product_cost,0) product_cost,
+        case
+            when upper(trim(product_line)) = UPPER(TRIM('R')) then 'Road'
+            when upper(trim(product_line)) = UPPER(TRIM('S')) then 'Other Sales'
+            when upper(trim(product_line)) = UPPER(TRIM('m')) then 'Mountain'
+            when upper(trim(product_line)) =  UPPER(TRIM('t')) then 'Touring'
+            else upper(trim(product_line))
+        end as product_line,
+        product_start_date,
+        lead(product_start_date) over (partition by product_key order by product_start_date)-1 as prod_end_date 
+    from bronze.product;
+    end_time := clock_timestamp();
+
+
+
+
+    --=============================
+    -- Sales table cleaning query
+    --=============================
+
     start_time := clock_timestamp();
-    TRUNCATE TABLE silver.sales;
-    COPY silver.sales (
+
+    Truncate silver.sales;
+    Insert into silver.sales(
         sales_order_number,
         sales_product_key,
         sales_customer_id,
         sales_order_date,
-        sales_ship_date,
+        sales_ship_date, 
         sales_due_date,
-        sales_sales,
         sales_quantity,
-        sales_price
+        sales_price,
+        sales_sales
     )
-    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_crm\sales.csv'
-    DELIMITER ',' CSV HEADER;
+
+    Select 
+        sales_order_number,
+        sales_product_key,
+        sales_customer_id,
+        case 
+            when sales_order_date::int <= 0 or length(sales_order_date) != 8 then NULL
+            else to_date(sales_order_date::varchar(10), 'yyyymmdd')
+        end as sales_order_date,  
+        case 
+            when sales_ship_date::int <= 0 or length(sales_ship_date) != 8 then NULL
+            else to_date(sales_ship_date::varchar(10), 'yyyymmdd')
+        end as sales_ship_date,
+        case 
+            when sales_due_date::int <= 0 or length(sales_due_date) != 8 then NULL
+            else to_date(sales_due_date::varchar(10), 'yyyymmdd')
+        end as sales_due_date,
+        sales_quantity,
+        case 
+            when sales_price is null or sales_price <=0 
+                then sales_sales/nullif(sales_quantity, 0)
+            else sales_price
+        end as sales_price,
+        case 
+            when sales_sales <= 0 or sales_sales is null or sales_sales != sales_quantity * abs(sales_price) 
+                then sales_quantity * abs(sales_price )
+            else sales_sales 
+        end as sales_sales
+    from bronze.sales;
     end_time := clock_timestamp();
 
-    --- ERP Tables
 
-    -- Insert data into the erp_customer table
+
+
+    --=============================
+    -- erp_customer table cleaning query
+    --=============================
+
     start_time := clock_timestamp();
-    TRUNCATE TABLE silver.erp_customer;
-    COPY silver.erp_customer (
+
+    Truncate silver.erp_customer;
+    INSERT INTO silver.erp_customer(
         cid,
-        begin_date,
+        birth_date,
         gender
     )
-    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\erp_customer.csv'
-    DELIMITER ',' CSV HEADER;
+
+    SELECT
+        case
+            when substring(cid, 1,3) = 'NAS' then substring(cid,4,length(cid))
+            else cid
+        end as cid, 
+        case
+            when birth_date > now() then NULL
+            else birth_date
+        end as birth_date,
+        case
+            when upper(trim(gender)) = 'M' then 'Male'
+            when upper(trim(gender)) = 'F' then 'Female'
+            when trim(gender) = '' then null
+            else gender
+        end as gender
+    from bronze.erp_customer;
     end_time := clock_timestamp();
 
-    -- Insert data into the location table
+
+
+
+
+    --=============================
+    -- location table cleaning query
+    --=============================
+
     start_time := clock_timestamp();
-    TRUNCATE TABLE silver.location;
-    COPY silver.location (
+    Truncate silver.location;
+    insert into silver.location(
         cid,
         country
     )
-    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\location.csv'
-    DELIMITER ',' CSV HEADER;
+
+    select 
+        replace(cid,'-','') as cid,
+        CASE 
+            WHEN UPPER(TRIM(country)) IN ('US', 'USA', 'UNITED STATES') THEN 'United States'
+            WHEN UPPER(TRIM(country)) IN ('DE', 'GERMANY') THEN 'Germany'
+            ELSE NULLIF(TRIM(country), '')
+        END as country
+    from bronze.location;
     end_time := clock_timestamp();
 
-    -- Insert data into the category table 
+
+
+
+    --=============================
+    -- category table cleaning query
+    --=============================
+
     start_time := clock_timestamp();
-    TRUNCATE TABLE silver.category;
-    COPY silver.category (
-        id,
+    Truncate silver.category;
+    Insert into silver.category(
+        id, 
         category,
         subcategory,
         maintenance
     )
-    FROM 'F:\data_warehouse\data_warehouse_1\datasets\source_erp\category.csv'
-    DELIMITER ',' CSV HEADER;
+
+    select 
+        id, 
+        category,
+        subcategory,
+        maintenance
+    from bronze.category;
     end_time := clock_timestamp();
 
-    
-    batch_end_time := clock_timestamp();
+batch_end_time := clock_timestamp();
     raise notice '==========================================';
-    raise notice 'Data loading into silver layer completed successfully';
+    raise notice 'Data loading into bronze layer completed successfully';
     raise notice 'Batch Start Time: %', batch_start_time;
     raise notice 'Batch End Time: %', batch_end_time;
     raise notice 'Total Time Taken: %', extract(epoch from(batch_end_time - batch_start_time)) || ' seconds';
@@ -223,24 +347,13 @@ end_time := clock_timestamp();
 
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE '==========================================';
-    RAISE NOTICE 'ERROR OCCURRED DURING LOADING silver LAYER';
+    RAISE NOTICE 'ERROR OCCURRED DURING LOADING BRONZE LAYER';
     RAISE NOTICE 'Error Message: %', SQLERRM;
     RAISE NOTICE 'Error Code: %', SQLSTATE;
     RAISE NOTICE '==========================================';
 
-END;
-$$;
+End
+$$
 
 
-
-
-
--- calling the stored procedure to insert data into the tables in the silver schema
-CALL silver.insert_data();
-
-
-
-
-
-
-
+call silver.insert_data()
